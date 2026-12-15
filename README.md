@@ -1,6 +1,6 @@
 # spo-tools: Variance-Reduced Proximal Stochastic Gradient Methods for Sparse Portfolio Optimisation
 
-[![CI](https://github.com/chrisbsoo/vrpsgd/actions/workflows/ci.yml/badge.svg)](https://github.com/chrisbsoo/vrpsgd/actions/workflows/ci.yml)
+[![CI](https://github.com/chrisbsoo/spo-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/chrisbsoo/spo-tools/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -17,7 +17,9 @@ supervised by Prof. Christophe Andrieu). The dissertation derives and proves
 convergence for each algorithm; this repo turns that math into software that
 runs, is tested, and can be called by something other than a notebook.
 
-api docs available at https://spo-tools.containers.snapdeploy.app/docs
+**Live API:** https://spo-tools.containers.snapdeploy.app — interactive docs at
+[`/docs`](https://spo-tools.containers.snapdeploy.app/docs), health check at
+[`/health`](https://spo-tools.containers.snapdeploy.app/health).
 
 ## Why this exists
 
@@ -66,10 +68,10 @@ convergence proofs for all four algorithms are in the [dissertation](docs/thesis
 ## Quickstart
 
 ```bash
-git clone https://github.com/chrisbsoo/vrpsgd.git
-cd vrpsgd
+git clone https://github.com/chrisbsoo/spo-tools.git
+cd spo-tools
 pip install -e ".[dev]"
-pytest                      # 37 tests, ~85% coverage
+pytest                      # API + optimizer suite, ~85% coverage
 ```
 
 Run locally without Docker:
