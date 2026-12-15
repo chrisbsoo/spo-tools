@@ -17,7 +17,7 @@ supervised by Prof. Christophe Andrieu). The dissertation derives and proves
 convergence for each algorithm; this repo turns that math into software that
 runs, is tested, and can be called by something other than a notebook.
 
-api docs available at `/docs` on the deployed service (see [Hosting](#hosting)).
+api docs available at https://spo-tools.containers.snapdeploy.app/docs
 
 ## Why this exists
 

@@ -28,6 +28,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/), versioning foll
   wakes in ~60–90 seconds. The `Dockerfile` now honours the platform-injected
   `PORT` and the API exposes `/` alongside `/health` for health checks.
   Removed `render.yaml`; free-tier cold-start docs updated for the new host.
+  Live at https://spo-tools.containers.snapdeploy.app.
 
 ### Known limitations (carried over from the thesis)
 - No transaction-cost / turnover penalty in the objective.
