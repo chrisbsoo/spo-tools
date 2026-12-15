@@ -17,7 +17,7 @@ supervised by Prof. Christophe Andrieu). The dissertation derives and proves
 convergence for each algorithm; this repo turns that math into software that
 runs, is tested, and can be called by something other than a notebook.
 
-api docs available at https://spo-tools.onrender.com/docs
+api docs available at `/docs` on the deployed service (see [Hosting](#hosting)).
 
 ## Why this exists
 
@@ -155,16 +155,19 @@ addressed (no transaction costs, no cross-validated hyperparameters).
 
 ## Hosting
 
-The reference deployment is a single Docker web service on Render's **free**
-instance type, configured by [`render.yaml`](render.yaml). Free instances sleep
-after 15 minutes without traffic; the next request pays a cold-start cost of
-roughly 20–50 seconds while the container starts and the app boots. Once warm,
-`/health` answers in well under a second.
+The reference deployment is a single Docker web service on SnapDeploy's
+**free** tier (512 MB RAM / 0.25 vCPU, ARM64 Fargate). SnapDeploy builds the
+[`Dockerfile`](Dockerfile) on every push to `main`; the container listens on
+the platform-injected `PORT` and uses `/health` as its health check.
+
+Free containers sleep after 15 minutes without traffic; the next request pays
+a cold-start cost of roughly 60–90 seconds while the container starts and the
+app boots. Once warm, `/health` answers in well under a second.
 
 That trade-off is deliberate: it keeps the demo at zero cost. Callers should
-treat a slow first response as expected rather than an outage, and set client
-timeouts above ~60 seconds. Upgrading the plan to `starter` removes the sleep
-entirely.
+treat a slow first response as expected rather than an outage, and allow for
+up to ~90 seconds on the first request after an idle period. Upgrading the
+container to SnapDeploy Always-On removes the sleep entirely.
 
 ## Provenance
 

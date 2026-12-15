@@ -65,6 +65,11 @@ app.add_middleware(
 )
 
 
+@app.get("/")
+def root() -> dict:
+    return {"service": "spo-tools", "docs": "/docs", "health": "/health"}
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok", "version": __version__}

@@ -23,6 +23,11 @@ Format based on [Keep a Changelog](https://keepachangelog.com/), versioning foll
 - Simplex projection keeps the "sparsity-preserving" restricted-support variant
   from the thesis (`project_simplex_sparse`), since plain projection can
   reintroduce mass onto zeroed weights and silently defeat the L1 penalty.
+- Migrated hosting from Render's free plan (project removed) to SnapDeploy's
+  free Docker tier: 512 MB RAM / 0.25 vCPU, sleeps after 15 minutes idle and
+  wakes in ~60–90 seconds. The `Dockerfile` now honours the platform-injected
+  `PORT` and the API exposes `/` alongside `/health` for health checks.
+  Removed `render.yaml`; free-tier cold-start docs updated for the new host.
 
 ### Known limitations (carried over from the thesis)
 - No transaction-cost / turnover penalty in the objective.

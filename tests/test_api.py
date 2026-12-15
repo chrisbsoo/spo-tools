@@ -32,6 +32,14 @@ def test_health(client):
     assert resp.json()["status"] == "ok"
 
 
+def test_root(client):
+    resp = client.get("/")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["service"] == "spo-tools"
+    assert data["health"] == "/health"
+
+
 def test_optimize_returns_valid_portfolio(client):
     body = {
         "tickers": ["AAA", "BBB", "CCC", "DDD"],
