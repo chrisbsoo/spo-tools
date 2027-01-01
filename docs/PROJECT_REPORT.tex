@@ -1,0 +1,1452 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.4cm,top=2.6cm,bottom=2.6cm]{geometry}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{texgyrepagella-regular.otf}[
+  BoldFont=texgyrepagella-bold.otf,
+  ItalicFont=texgyrepagella-italic.otf,
+  BoldItalicFont=texgyrepagella-bolditalic.otf]
+\setsansfont{texgyreheros-regular.otf}[
+  BoldFont=texgyreheros-bold.otf,
+  ItalicFont=texgyreheros-italic.otf]
+\setmonofont{DejaVu Sans Mono}[Scale=0.88]
+\setmathfont{texgyrepagella-math.otf}
+
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{adjustbox}
+\usepackage{fvextra}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+
+\definecolor{linkgray}{HTML}{333333}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlength{\emergencystretch}{2em}
+\allowdisplaybreaks
+
+\setlist[itemize]{noitemsep,topsep=2pt,parsep=0pt,partopsep=0pt,leftmargin=1.6em}
+\setlist[enumerate]{noitemsep,topsep=2pt,parsep=0pt,partopsep=0pt,leftmargin=1.8em}
+
+\titleformat{\section}{\Large\bfseries\sffamily}{\thesection}{0.7em}{}[\vspace{-0.2em}\rule{\linewidth}{0.5pt}]
+\titleformat{\subsection}{\large\bfseries\sffamily}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\sffamily}{\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.8ex plus .4ex}{0.9ex plus .2ex}
+\titlespacing*{\subsection}{0pt}{1.4ex plus .3ex}{0.6ex plus .1ex}
+\titlespacing*{\subsubsection}{0pt}{1.1ex plus .2ex}{0.4ex plus .1ex}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily spo-tools — Project Report}
+\fancyhead[R]{\small\sffamily\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyhead[L]{\small\sffamily spo-tools — Project Report}\fancyhead[R]{\small\sffamily\thepage}\renewcommand{\headrulewidth}{0.4pt}}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{2.2cm}
+{\sffamily\Huge\bfseries spo-tools — Project Report\par}
+\vspace{0.6cm}
+{\color{black!55}\rule{0.55\linewidth}{0.8pt}\par}
+\vspace{1.6cm}
+\begin{minipage}{0.88\linewidth}
+\small
+\textbf{Repository:} \texttt{spo-\allowbreak{}tools} (\texttt{vrpsgd} Python package)
+
+\textbf{Paper:} \emph{From Theory to Trading: A Comparative Study of Variance-Reduced Proximal Stochastic Gradient Algorithms for Real-Time S\&P 500 Sparse Portfolio Optimisation} (\texttt{docs/\allowbreak{}thesis.\allowbreak{}pdf}, University of Bristol MATH30009, 2026)
+
+\textbf{Authors:} Christopher Soo, Chloe Wong, Keyaan Miah, Zoya Li
+
+\textbf{Supervisor:} Prof. Christophe Andrieu
+
+\textbf{Report scope:} the thesis mathematics, the production codebase, and the thesis experiments, plus the points where the paper and implementation diverge.
+\end{minipage}
+\vfill
+{\small\sffamily Generated from \texttt{docs/PROJECT\_REPORT.md}\par}
+\vspace{0.8cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{Executive summary}
+\texttt{spo-\allowbreak{}tools} is the production rewrite of the code accompanying a University of Bristol undergraduate dissertation on sparse portfolio optimisation. Both the dissertation and the repository study the same optimisation problem:
+
+\begin{quote}
+Choose long-only, fully invested portfolio weights $w$ that minimise a mean-variance risk/return objective plus an $L_1$ sparsity penalty, subject to the simplex constraint.
+
+
+\end{quote}
+The repository provides:
+
+\begin{itemize}
+\item \texttt{vrpsgd}, a typed Python package implementing four proximal stochastic optimisers: \textbf{SPGD}, \textbf{Prox-SVRG}, \textbf{Prox-SARAH}, and \textbf{Prox-STORM}.
+
+\item An objective module supporting both the thesis-derived \textbf{covariance} form and the legacy \textbf{second-moment} form used by the original dissertation script.
+
+\item Soft-thresholding and a \textbf{sparsity-preserving simplex projection}.
+
+\item A Yahoo Finance data loader with log-return computation and parquet disk caching.
+
+\item A FastAPI service with \texttt{/\allowbreak{}optimize}, \texttt{/\allowbreak{}compare}, \texttt{/\allowbreak{}returns}, \texttt{/\allowbreak{}health}, \texttt{/\allowbreak{}metrics}, rate limiting, CORS, and Prometheus metrics.
+
+\item A CLI (\texttt{vrpsgd optimize .\allowbreak{}.\allowbreak{}.\allowbreak{}}), Docker/Docker Compose packaging, GitHub Actions CI (ruff, mypy, pytest + coverage, Docker build), and unit/API tests.
+
+\end{itemize}
+The dissertation contributes the mathematical framework (utility-based objective, convexity/smoothness arguments, convergence proofs, proximal operators, and sparsity-preserving projection) and the empirical study on 100 S\&P 500 assets over 2,799 trading days, including in-sample comparisons, walk-forward out-of-sample backtests, statistical significance tests, and $\lambda$ sensitivity analysis.
+
+\textbf{Important distinction:} the thesis experiments were produced by the original monolithic script (\texttt{sparse portfolio optimization.\allowbreak{}py}), not by this package. The thesis also proves results for Prox-SAGA, which is \textbf{not implemented} in this repository, and the thesis's Chapter 2 uses a CRRA power-utility objective while Chapter 5 and this package formulate a mean-variance objective. Section 8 catalogues these discrepancies.
+
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{Repository layout}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+spo-tools/
+├── README.md
+├── CHANGELOG.md
+├── LICENSE (MIT)
+├── pyproject.toml            # package metadata, deps, pytest/ruff/mypy config
+├── Dockerfile                # python:3.11-slim, uvicorn on $PORT, healthcheck
+├── docker-compose.yml        # API service + cached parquet volume
+├── .github/workflows/ci.yml  # ruff, mypy, pytest, Docker build
+├── docs/
+│   ├── thesis.pdf            # source dissertation
+│   └── PROJECT_REPORT.md     # this report
+├── scripts/
+│   └── README.md             # placeholder for experiment regeneration scripts
+├── src/vrpsgd/
+│   ├── __init__.py           # version 0.1.0, public exports, REGISTRY
+│   ├── objective.py          # ObjectiveConfig, objective, gradients, sparsity
+│   ├── proximal.py           # soft_threshold, project_simplex(_sparse)
+│   ├── data.py               # yfinance prices -> log returns + cache
+│   ├── metrics.py            # Prometheus counters/histograms
+│   ├── cli.py                # `vrpsgd optimize ...`
+│   ├── optimizers/
+│   │   ├── base.py           # shared interface, result/history dataclasses
+│   │   ├── spgd.py
+│   │   ├── prox_svrg.py
+│   │   ├── prox_sarah.py
+│   │   └── prox_storm.py
+│   └── api/
+│       ├── main.py           # FastAPI app and endpoints
+│       └── schemas.py        # Pydantic request/response models
+└── tests/
+    ├── test_objective.py     # finite-difference gradient check, hand objective
+    ├── test_proximal.py      # soft-threshold and simplex projection tests
+    ├── test_optimizers.py    # validity, convergence, determinism, SVRG/SARAH vs SPGD
+    └── test_api.py           # endpoint, validation, error, returns tests
+\end{Verbatim}
+
+Package configuration:
+
+\begin{itemize}
+\item Python \texttt{>=\allowbreak{}3.\allowbreak{}11}
+
+\item Runtime dependencies: \texttt{numpy}, \texttt{pandas}, \texttt{yfinance}, \texttt{pyarrow}, \texttt{fastapi}, \texttt{uvicorn[standard]}, \texttt{pydantic}, \texttt{prometheus-\allowbreak{}client}, \texttt{slowapi}
+
+\item Dev dependencies: \texttt{pytest}, \texttt{pytest-\allowbreak{}cov}, \texttt{httpx}, \texttt{ruff}, \texttt{mypy}
+
+\item Pytest defaults: \texttt{-\allowbreak{}-\allowbreak{}cov=\allowbreak{}vrpsgd -\allowbreak{}-\allowbreak{}cov-\allowbreak{}report=\allowbreak{}term-\allowbreak{}missing}
+
+\item Ruff: line length 120, rules \texttt{E,\allowbreak{}F,\allowbreak{}I,\allowbreak{}UP,\allowbreak{}B}
+
+\item Mypy: \texttt{python\_\allowbreak{}version =\allowbreak{} 3.\allowbreak{}12}, \texttt{ignore\_\allowbreak{}missing\_\allowbreak{}imports =\allowbreak{} true}
+
+\end{itemize}
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{The mathematics of the paper}
+
+\subsection{Two objective formulations appear in the dissertation}
+
+\subsubsection{Chapter 2: sparse CRRA power utility}
+Chapter 2 motivates the problem from expected utility with constant relative risk aversion (CRRA). With $T$ return scenarios, asset returns $R_t \in \mathbb{R}^N$, and portfolio weights $w$ (the paper sometimes writes $W$), the empirical utility is
+
+\[\widehat U(W)
+= \frac{1}{T}\sum_{t=1}^{T} u_t(W) - \lambda \|W\|_1,
+\qquad
+u_t(W) =
+\begin{cases}
+\dfrac{(1 + R_t^\top W)^{1-\gamma}}{1-\gamma}, & \gamma \ne 1,\\[6pt]
+\ln(1 + R_t^\top W), & \gamma = 1.
+\end{cases}\]
+
+The paper converts maximisation of $\widehat U$ into minimisation of $F(W) = f(W) + g(W)$, where
+
+\[f(W) = \frac{1}{T}\sum_{t=1}^{T} \tilde u_t(W)
+= -\frac{1}{T}\sum_{t=1}^{T} u_t(W),
+\qquad
+g(W) = \lambda \|W\|_1 = \lambda \sum_{i=0}^{k} |w_i|.\]
+
+Here $f$ is the smooth empirical negative utility and $g$ is the non-smooth convex $L_1$ regulariser. The paper argues that $f$ is $\mu$-strongly convex and $L$-smooth while $g$ is convex (but not strongly convex).
+
+
+\subsubsection{Chapter 5 and the implementation: mean-variance}
+Chapter 5 specialises the application to a Markowitz mean-variance objective:
+
+\[\min_{w} \; f(w) + \lambda \|w\|_1,
+\qquad
+f(w) = \frac{1}{2} w^\top \Sigma w - \gamma \mu^\top w,\]
+
+with
+
+\[\mu = \mathbb{E}[r], \qquad
+\Sigma = \operatorname{Cov}(r),
+\qquad
+\sum_{i=1}^{n} w_i = 1, \quad w_i \ge 0.\]
+
+Equivalently, as a sample average over $T$ historical return vectors $r_t \in \mathbb{R}^n$, the thesis writes
+
+\[f(w) = \frac{1}{T}\sum_{t=1}^{T} f_t(w),
+\qquad
+f_t(w) = \frac{1}{2}(r_t^\top w)^2 - \gamma\, r_t^\top w.\]
+
+The stochastic gradient for day $t$ is therefore
+
+\[\nabla f_t(w) = \bigl(r_t^\top w - \gamma\bigr) r_t,\]
+
+and the full gradient is $\nabla f(w) = \frac{1}{T}\sum_{t=1}^T \nabla f_t(w)$.
+
+\begin{quote}
+\textbf{Subtle but important point:} the expression $f_t(w)=\tfrac12(r_t^\top w)^2-\gamma r_t^\top w$ is the \textbf{second-moment} form $\frac12 w^\top(\frac1T R^\top R)w - \gamma \mu^\top w$. It is not equal to the covariance mean-variance objective $\frac12 w^\top \Sigma w - \gamma \mu^\top w$, because $\frac1T R^\top R = \Sigma + \mu\mu^\top$. This discrepancy is documented in the repository README and is the reason the code offers both \texttt{mode=\allowbreak{}"covariance"} and \texttt{mode=\allowbreak{}"second\_\allowbreak{}moment"}.
+
+
+\end{quote}
+In the covariance form, with centred returns $\tilde r_t = r_t - \mu$,
+
+\[f(w) = \frac{1}{2T}\sum_{t=1}^{T} (\tilde r_t^\top w)^2 - \gamma \mu^\top w,\]
+
+so the per-sample stochastic gradient implemented in \texttt{objective.\allowbreak{}py} is
+
+\[g_t(w) = (r_t - \mu)\bigl((r_t - \mu)^\top w\bigr) - \gamma \mu,\]
+
+and the full gradient is
+
+\[\nabla f(w) = \frac{1}{T}\sum_{t=1}^{T} (r_t-\mu)(r_t-\mu)^\top w - \gamma\mu.\]
+
+
+\subsection{Risk-aversion interpretation}
+The paper writes portfolio mean and variance as $\mu_p = \mu^\top w$ and $\sigma_p^2 = w^\top \Sigma w$, so
+
+\[f(w) = \frac{1}{2}\sigma_p^2 - \gamma \mu_p.\]
+
+Holding the objective constant gives the marginal trade-off
+
+\[d\mu_p = \frac{1}{2\gamma}\, d\sigma_p^2.\]
+
+Thus, in the covariance formulation, larger $\gamma$ puts more weight on expected return relative to variance (a less risk-averse / more return-seeking investor). The paper's prose in Chapters 2 and 5 is not fully consistent on the direction of this sign convention, and the legacy second-moment implementation reverses the effective behaviour (see Section 8).
+
+
+\subsection{Convexity, strong convexity, and smoothness arguments}
+The thesis presents $g(W)=\lambda\|W\|_1$ as convex (with strong-convexity parameter $\nu=0$) using the triangle inequality coordinate-wise, and gives a counterexample to strict convexity on $(1,0)$ and $(2,0)$.
+
+For the CRRA smooth part in Section 2.9, let
+
+\[h_t(W) = 1 + R_t^\top W,
+\qquad
+f(W) = \frac{1}{T}\sum_{t=1}^T u(h_t(W)).\]
+
+With $u''(x)>0$ (for the negative-utility case, $\gamma>0$), the gradient and Hessian are
+
+\[\nabla u_t(W) = u'(h_t(W)) R_t,\]
+
+\[\nabla^2 f(W)
+= \frac{1}{T}\sum_{t=1}^{T} u''(h_t(W)) R_t R_t^\top
+= \frac{1}{T}\sum_{t=1}^{T} c_t(W) R_t R_t^\top.\]
+
+Assuming weights lie in a bounded set where $c_t(W)=u''(h_t(W)) \in [c_{\min}, c_{\max}]$ with $c_{\min}>0$, and assuming the data matrix $C=\frac1T\sum_t R_t R_t^\top$ is positive definite with smallest eigenvalue $\lambda_{\min}(C)>0$, the paper obtains
+
+\[\nabla^2 f(W) \succeq c_{\min} C,
+\qquad
+\mu = c_{\min}\lambda_{\min}(C) > 0.\]
+
+For smoothness, using the spectral norm bound $\|R_tR_t^\top\|_2 = \|R_t\|_2^2 \le R_{\max}^2$,
+
+\[\|\nabla^2 f(W)\|_2
+\le \frac{1}{T}\sum_{t=1}^{T} c_{\max} R_{\max}^2
+= c_{\max} R_{\max}^2 =: L.\]
+
+Hence $f$ is $L$-smooth and $\mu$-strongly convex under the stated bounded-set and data-rank assumptions. (Both $c_{\min}$ and $L$ depend on the bounded domain for $W$; in the high-dimensional, ill-conditioned portfolio setting $\mu$ can be very small.)
+
+
+\subsection{Proximal operator and sparsity}
+For a composite objective $F(x)=f(x)+g(x)$ with $f$ smooth and $g$ convex non-smooth, the proximal gradient step is
+
+\[x_{k+1} = \operatorname{prox}_{\eta_k g}\bigl(x_k - \eta_k \nabla f(x_k)\bigr),\]
+
+where
+
+\[\operatorname{prox}_{\eta g}(y)
+= \arg\min_x \left\{ g(x) + \frac{1}{2\eta}\|x-y\|_2^2 \right\}.\]
+
+For $g(x)=\lambda\|x\|_1$, the proximal operator is elementwise soft-thresholding:
+
+\[\operatorname{prox}_{\eta\lambda\|\cdot\|_1}(v)_i
+= \operatorname{sign}(v_i)\max(|v_i|-\eta\lambda, 0).\]
+
+In the portfolio setting this corresponds to shrinking weights toward zero and setting small weights exactly to zero.
+
+The thesis also imposes the simplex constraint
+
+\[\Delta = \left\{ w \in \mathbb{R}^n : \mathbf{1}^\top w = 1,\; w \ge 0 \right\},\]
+
+and projects onto it after each proximal step:
+
+\[\Pi_\Delta(v) = \arg\min_{w \in \Delta} \frac{1}{2}\|w-v\|_2^2.\]
+
+Using Duchi et al.'s sort-and-threshold algorithm,
+
+\[\Pi_\Delta(v)_i = \max(v_i - \theta, 0),
+\qquad
+\theta = \frac{1}{\rho}\left(\sum_{j=1}^{\rho} u_j - 1\right),\]
+
+where $u_1 \ge \dots \ge u_n$ are sorted components of $v$ and $\rho$ is the largest index satisfying $u_\rho + \frac{1}{\rho}(1-\sum_{j=1}^{\rho}u_j) > 0$. The cost is $O(n\log n)$.
+
+\textbf{Sparsity-preserving modification:} standard simplex projection can move mass back onto entries that soft-thresholding zeroed, undoing the $L_1$ sparsity effect. The thesis and code define the support $S=\{i:w_i>0\}$ and project only within $S$:
+
+\[\Pi_\Delta^{\text{sparse}}(w)_i =
+\begin{cases}
+\Pi_\Delta(w_S)_i, & i \in S,\\
+0, & i \notin S,
+\end{cases}\]
+
+returning the uniform portfolio if $S$ is empty.
+
+
+\subsection{Algorithms}
+The paper uses \textbf{ascent} notation on a utility $U$, while the code uses the equivalent \textbf{descent} form on $f(w)+\lambda\|w\|_1$. The mathematical content is the same after sign changes.
+
+
+\subsubsection{SPGD (stochastic proximal gradient, baseline)}
+\[w_{k+1} = \operatorname{prox}_{\eta_k\lambda\|\cdot\|_1\text{ + simplex}}\bigl(w_k - \eta_k g_{i_k}(w_k)\bigr),
+\qquad
+\eta_k = \frac{\eta_0}{\sqrt{1+k}},\]
+
+with $i_k$ sampled uniformly from $\{1,\dots,T\}$. The paper notes this diminishing schedule is slow (sub-linear $O(1/\sqrt{k})$ in the convex/SC setting) and uses $\eta_0=0.001$ in the thesis experiments; the repo default is \texttt{eta0=\allowbreak{}0.\allowbreak{}005}.
+
+The thesis proves in Theorem 3.3.1 that with $\eta_k = 2/(\mu(t+1))$ and strong concavity/assumptions, expected squared distance decays as
+
+\[\mathbb{E}\bigl[\|x_k-x^*\|^2\bigr] \le \frac{4C}{\mu^2 t}.\]
+
+A recursive sketch: use the proximal characteristic inequality and unbiasedness $\mathbb{E}[g_k]=\nabla F(x_k)$ to get
+
+\[\mathbb{E}\|x_{k+1}-x^*\|^2
+\le (1-\eta_k\mu)\mathbb{E}\|x_k-x^*\|^2 + \eta_k^2 G^2,\]
+
+then substitute the step size and apply induction.
+
+
+\subsubsection{Prox-SVRG (anchor-and-correct)}
+At the start of each outer epoch, with snapshot $\tilde x$, compute the full gradient
+
+\[\tilde v = \nabla f(\tilde x) = \frac{1}{T}\sum_{i=1}^{T} \nabla f_i(\tilde x).\]
+
+For $m$ inner iterations (default $m=T$, one epoch) sample $i_k$ and form
+
+\[v_k = \nabla f_{i_k}(x_k) - \nabla f_{i_k}(\tilde x) + \tilde v,\]
+
+then update
+
+\[x_{k+1} = \operatorname{prox}_{\eta\lambda\|\cdot\|_1\text{ + simplex}}
+\bigl(x_k - \eta v_k\bigr).\]
+
+The estimator is unbiased and its variance shrinks as $x_k\to\tilde x$. The thesis states the contraction factor
+
+\[\rho = \frac{1}{\mu\eta(1-4L\eta)m} + \frac{4L^2\eta}{\mu(1-4L\eta)},\]
+
+requiring $\eta < 1/(4L)$ and $\rho<1$ for linear convergence $\mathbb{E}\|x_{k+1}-x^*\|^2 \le \rho \mathbb{E}\|x_k-x^*\|^2$. The proof uses non-expansiveness of the proximal operator and the variance bound
+
+\[\mathbb{E}_k\|v_k-\nabla f(x^*)\|^2
+\le 4L^2\bigl(\|x_{k-1}-x^*\|^2+\|\tilde x-x^*\|^2\bigr).\]
+
+The paper quotes overall SFO complexity $O((n+\kappa)\log(1/\epsilon))$ for $\mu$-strongly convex problems (and Table 2.1 gives $O((n+\sqrt{\kappa})\log(1/\epsilon))$ in the accelerated row; the prose is inconsistent between $(n+\kappa)$ and $(n+\sqrt\kappa)$, see Section 8).
+
+
+\subsubsection{Prox-SARAH (recursive biased low-variance estimator)}
+At each outer epoch compute $v_0=\nabla f(\tilde x)$ and take one full-gradient step. For inner iterations $k=1,\dots,m-1$, sample $i_k$ and update
+
+\[v_k = v_{k-1} + \nabla f_{i_k}(x_k) - \nabla f_{i_k}(x_{k-1}),\]
+
+\[x_{k+1} = \operatorname{prox}_{\eta\lambda\|\cdot\|_1\text{ + simplex}}
+\bigl(x_k - \eta v_k\bigr).\]
+
+The paper presents a general Prox-SARAH with mixing parameter $\gamma\in(0,1]$ and mini-batch $B_k$; the repo implements the single-sample, $\gamma=1$ variant. The key estimation-error lemma is
+
+\[\mathbb{E}\|v_k-\nabla f(x_k)\|^2
+\le \left(1-\frac{1}{b}\right)\mathbb{E}\|v_{k-1}-\nabla f(x_{k-1})\|^2
++ \frac{L^2}{b}\mathbb{E}\|x_k-x_{k-1}\|^2.\]
+
+The ascent lemma is
+
+\[U(x_{k+1}) \ge U(x_k)
++ \left(\frac{1}{\gamma\eta}-\frac{L}{2}\right)\|x_{k+1}-x_k\|^2
+- \frac{\gamma\eta}{2}\|v_k-\nabla f(x_k)\|^2.\]
+
+With $\eta$ small enough that $\omega := \left(\frac{1}{\gamma\eta}-\frac{L}{2}\right)
+- \frac{\gamma\eta L^2}{2} > 0$, summing over inner and outer loops yields
+
+\[\sum_{s=1}^{S}\sum_{t=0}^{m-1}
+\mathbb{E}\|x_{k+1}-x_k\|^2
+\le \frac{1}{\omega}\bigl(F^*-F_0\bigr),\]
+
+so movements and gradient error vanish, i.e. the method reaches a stationary point. The paper also states a complexity $O(d(n+\kappa\log(1/\epsilon)))$.
+
+
+\subsubsection{Prox-SAGA (paper only, not implemented here)}
+The paper describes Prox-SAGA with a gradient memory table $U_i$ per data point:
+
+\[v_k = \nabla f_{i_k}(x_k) - U_{i_k} + \frac{1}{n}\sum_{i=1}^{n} U_i,
+\qquad
+x_{k+1} = \operatorname{prox}_{\eta\lambda\|\cdot\|_1}(x_k-\eta v_k),\]
+
+then updates $U_{i_k}\leftarrow \nabla f_{i_k}(x_k)$ and the running average. The thesis proves linear convergence for $\eta\le 1/(3L)$ with Lyapunov function
+
+\[T^k = \|x^k-x^*\|^2 + \frac{1}{3Ln}\sum_{i=1}^{n}\|U_i^k-\nabla f_i(x^*)\|^2,\]
+
+giving
+
+\[\mathbb{E}[T^k] \le \left(1-\min\left\{\frac{1}{3n},\frac{\mu}{8L}\right\}\right)^k T^0.\]
+
+Despite being in the thesis, Prox-SAGA is \textbf{absent} from \texttt{src/\allowbreak{}vrpsgd/\allowbreak{}optimizers/\allowbreak{}} and from the experimental comparison.
+
+
+\subsubsection{Prox-STORM (momentum-based recursive estimator, no periodic full gradient)}
+The thesis only names Prox-STORM in the experiment chapter (citing Cutkosky and Orabona, 2019); the repository implements momentum-based recursive variance reduction:
+
+\[d_k = \nabla f_{i_k}(w_k) + (1-\alpha)\bigl(d_{k-1} - \nabla f_{i_k}(w_{k-1})\bigr),\]
+
+initialised with $d_0 = \nabla f_{i_0}(w_0)$, and updates
+
+\[w_{k+1} = \operatorname{prox}_{\eta\lambda\|\cdot\|_1\text{ + simplex}}
+\bigl(w_k - \eta d_k\bigr).\]
+
+Default $\alpha=0.1$, $\eta=0.005$. Unlike SVRG/SARAH there are no full-gradient epochs; the estimator continuously mixes new stochastic gradients with the previous direction.
+
+
+\subsubsection{Accelerated variants (background only)}
+Chapter 2 also surveys Acc-Prox-SVRG (Nitanda, 2014) and a universal linear-coupling acceleration framework (Driggs et al., 2019):
+
+\[x_{k+1} = \tau_k z_k + (1-\tau_k)y_k,
+\quad
+z_{k+1} = \operatorname{prox}_{\gamma_k g}\bigl(z_k-\gamma_k\tilde\nabla_{k+1}\bigr),
+\quad
+y_{k+1} = \tau_k z_{k+1} + (1-\tau_k)y_k,\]
+
+claiming improved condition-number dependence $\sqrt{\kappa}$ and $O(1/k^2)$ convex rate. These are discussed but \textbf{not implemented} in the repository.
+
+
+\subsection{Paper convergence-rate summary}
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llll}
+\toprule
+Algorithm & Gradient type & Strongly convex rate & SFO complexity to $\epsilon$ \\
+\midrule
+PGD & full / deterministic & linear $O(\rho^k)$ & $O(n\kappa\log(1/\epsilon))$ \\
+SPGD & stochastic, noisy & sub-linear $O(1/k)$ & $O(1/(\mu\epsilon))$ \\
+Prox-SVRG & variance-reduced & linear $O(\rho^k)$ & $O((n+\kappa)\log(1/\epsilon))$ \\
+Accelerated VR & VR + momentum & accelerated linear & $O((n+n\sqrt{\kappa})\log(1/\epsilon))$ \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+Notation: $\kappa=L/\mu$ is the condition number, $n$ is dataset size, $k$ is iteration count, $L$ smoothness, $\mu$ strong convexity. (The thesis's Table 2.1 and prose differ in how $\sqrt{\kappa}$ appears; treat the table as a high-level summary rather than a precise theorem statement.)
+
+
+\subsection{Complexity and hyperparameter analysis in the paper}
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llll}
+\toprule
+Method & Time complexity (paper) & Space & Suggested hyperparameters \\
+\midrule
+Gradient Ascent & $O(nd\kappa\log(1/\epsilon))$ & $O(d)$ & BB/backtracking; $\epsilon$ small, $\rho\sim 2^{-p}$ \\
+Proximal GA & $O(nd\kappa\log(1/\epsilon)T_p)$ & $O(dT_p)$ & constant step $1/L$ or backtracking; $\lambda$ via CV \\
+Stochastic GA & $O(d/\epsilon)$ & $O(1)$ & diminishing $\eta_k$ with $\sum\eta_k=\infty,\ \sum\eta_k^2<\infty$ \\
+Prox-SVRG & $O((m+n)d)$ per epoch; $O(d(1+nm)/\epsilon)$ overall & $O(1)$ & $\eta=\Theta(1/L)$, $m=n$ \\
+Prox-SAGA & $O(d(n+\log(1/\epsilon)))$ & $O(nd)$ & $\eta\le 1/(3L)$, initialise table with full gradient \\
+Prox-SARAH & $O(d(n+\kappa\log(1/\epsilon)))$ & $O(d)$ & $\eta=\Theta(1/L)$, $m=\kappa$ \\
+Prox-STORM & not analysed in thesis & — & $\alpha=0.1$ in experiments \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+The paper's step-size recommendation for SPGD also notes $\eta_0 < 1/(4L_{\max})$ where $L_{\max}=\max_i L_i$.
+
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{Code implementation}
+
+\subsection{Package entry points (\texttt{src/\allowbreak{}vrpsgd/\allowbreak{}\_\allowbreak{}\_\allowbreak{}init\_\allowbreak{}\_\allowbreak{}.\allowbreak{}py})}
+Exports \texttt{ObjectiveConfig}, \texttt{SPGD}, \texttt{ProxSVRG}, \texttt{ProxSARAH}, \texttt{ProxSTORM}, \texttt{REGISTRY}, and \texttt{\_\allowbreak{}\_\allowbreak{}version\_\allowbreak{}\_\allowbreak{} =\allowbreak{} "0.\allowbreak{}1.\allowbreak{}0"}. \texttt{REGISTRY} maps API/CLI names to classes:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+REGISTRY = {
+    "spgd": SPGD,
+    "prox-svrg": ProxSVRG,
+    "prox-sarah": ProxSARAH,
+    "prox-storm": ProxSTORM,
+}
+\end{Verbatim}
+
+
+\subsection{Objective and gradients (\texttt{objective.\allowbreak{}py})}
+\texttt{ObjectiveConfig} is a frozen dataclass with:
+
+\begin{itemize}
+\item \texttt{gamma:\allowbreak{} float =\allowbreak{} 2.\allowbreak{}0} — risk-aversion parameter
+
+\item \texttt{lam:\allowbreak{} float =\allowbreak{} 0.\allowbreak{}01} — L1 regularisation strength
+
+\item \texttt{mode:\allowbreak{} Literal["covariance",\allowbreak{} "second\_\allowbreak{}moment"] =\allowbreak{} "covariance"}
+
+\end{itemize}
+Core implementation:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+def _quad_term(R, mode):
+    if mode == "covariance":
+        return R - R.mean(axis=0, keepdims=True)
+    return R  # legacy second-moment behaviour
+
+def stochastic_gradient(w, r_t, mu, cfg):
+    if cfg.mode == "covariance":
+        centred = r_t - mu
+        return centred * centred.dot(w) - cfg.gamma * mu
+    return (r_t.dot(w) - cfg.gamma) * r_t
+
+def full_gradient(w, R, cfg):
+    mu = R.mean(axis=0)
+    Q = _quad_term(R, cfg.mode)
+    Qw = Q.dot(w)
+    quad_grad = Q.T.dot(Qw) / len(R)
+    return quad_grad - cfg.gamma * mu
+
+def objective(w, R, cfg):
+    mu = R.mean(axis=0)
+    Q = _quad_term(R, cfg.mode)
+    Qw = Q.dot(w)
+    f = 0.5 * float(np.mean(Qw ** 2)) - cfg.gamma * float(mu.dot(w))
+    return f + cfg.lam * float(np.linalg.norm(w, 1))
+
+def sparsity(w, tol=1e-6):
+    return int(np.sum(np.abs(w) < tol))
+\end{Verbatim}
+
+Modes:
+
+\begin{itemize}
+\item \texttt{covariance}: uses centred returns $R-\bar R$, so the quadratic term is $\frac{1}{2T}\|\bigl(R-\bar R\bigr)w\|_2^2$, the thesis-correct sample covariance risk term.
+
+\item \texttt{second\_\allowbreak{}moment}: uses raw returns $R$, giving $\frac{1}{2T}\|Rw\|_2^2$, the original dissertation script's behaviour.
+
+\end{itemize}
+The stochastic gradient in each mode matches the corresponding full gradient in expectation (the \texttt{covariance} mode includes the $-\gamma\mu$ term in both).
+
+
+\subsection{Proximal operators (\texttt{proximal.\allowbreak{}py})}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+def soft_threshold(v, threshold):
+    return np.sign(v) * np.maximum(np.abs(v) - threshold, 0.0)
+
+def project_simplex(w):
+    n = w.shape[0]
+    u = np.sort(w)[::-1]
+    cumsum = np.cumsum(u)
+    idx = np.arange(1, n + 1)
+    cond = u + (1.0 - cumsum) / idx > 0
+    if not np.any(cond):
+        return np.full(n, 1.0 / n)  # defensive, mathematically unreachable
+    rho = np.max(np.where(cond)[0])
+    theta = (cumsum[rho] - 1.0) / (rho + 1.0)
+    return np.maximum(w - theta, 0.0)
+
+def project_simplex_sparse(w):
+    support = w > 0
+    if not np.any(support):
+        return np.full(w.shape[0], 1.0 / w.shape[0])
+    out = np.zeros_like(w)
+    out[support] = project_simplex(w[support])
+    return out
+\end{Verbatim}
+
+Note that \texttt{project\_\allowbreak{}simplex\_\allowbreak{}sparse} is the crucial implementation of the thesis's sparsity-preserving projection: only positive coordinates are projected, and zeros stay zero. If all entries are non-positive, it falls back to uniform.
+
+
+\subsection{Shared optimizer interface (\texttt{optimizers/\allowbreak{}base.\allowbreak{}py})}
+\begin{itemize}
+\item \texttt{OptimizationHistory}: records per-iteration \texttt{objective}, \texttt{sparsity}, and \texttt{elapsed\_\allowbreak{}seconds} (logged every \texttt{log\_\allowbreak{}every} steps, default 1).
+
+\item \texttt{OptimizationResult}: holds \texttt{weights}, \texttt{history}, \texttt{algorithm}, \texttt{n\_\allowbreak{}iterations}, \texttt{wall\_\allowbreak{}time\_\allowbreak{}seconds}; exposes \texttt{n\_\allowbreak{}nonzero} and \texttt{as\_\allowbreak{}dict(\allowbreak{})\allowbreak{}} for API serialisation.
+
+\item \texttt{ProximalStochasticOptimizer}: abstract base with \texttt{fit(\allowbreak{}R,\allowbreak{} T\_\allowbreak{}max=\allowbreak{}5000)\allowbreak{}}, seeding via \texttt{np.\allowbreak{}random.\allowbreak{}RandomState(\allowbreak{}seed)\allowbreak{}}, initialisation at uniform weights $1/n$, logging of the \textbf{full composite objective} $f(w)+\lambda\|w\|_1$ using all $R$ (not just the stochastic estimate), and the common proximal step:
+
+\end{itemize}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+@staticmethod
+def _prox_step(w, v, eta, lam):
+    z = soft_threshold(w - eta * v, eta * lam)
+    return project_simplex_sparse(z)
+\end{Verbatim}
+
+\texttt{fit} returns \texttt{OptimizationResult} with wall-clock timing around \texttt{\_\allowbreak{}run}. Determinism for a fixed seed is guaranteed by the per-instance \texttt{RandomState}.
+
+
+\subsection{Optimizer implementations}
+
+\subsubsection{SPGD (\texttt{optimizers/\allowbreak{}spgd.\allowbreak{}py})}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+def _run(self, R, T_max, rng):
+    T, n = R.shape
+    w = self._init_weights(n)
+    mu = R.mean(axis=0)
+    history = OptimizationHistory()
+    t0 = time.perf_counter()
+    for k in range(T_max):
+        eta_k = self.eta0 / np.sqrt(1.0 + k)
+        i = rng.randint(T)
+        g = stochastic_gradient(w, R[i], mu, self.cfg)
+        w = self._prox_step(w, g, eta_k, self.cfg.lam)
+        self._log(history, w, R, t0, k)
+    return w, history, T_max
+\end{Verbatim}
+
+Default \texttt{eta0=\allowbreak{}0.\allowbreak{}005}.
+
+
+\subsubsection{Prox-SVRG (\texttt{optimizers/\allowbreak{}prox\_\allowbreak{}svrg.\allowbreak{}py})}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+m = self.inner_loop_len or T
+while total_iters < T_max:
+    x_snap = w.copy()
+    grad_snap_full = full_gradient(x_snap, R, self.cfg)
+    for _ in range(m):
+        if total_iters >= T_max:
+            break
+        i = rng.randint(T)
+        g_w = stochastic_gradient(w, R[i], mu, self.cfg)
+        g_snap = stochastic_gradient(x_snap, R[i], mu, self.cfg)
+        v = g_w - g_snap + grad_snap_full
+        w = self._prox_step(w, v, self.eta, self.cfg.lam)
+        total_iters += 1
+        self._log(history, w, R, t0, total_iters)
+\end{Verbatim}
+
+Default \texttt{eta=\allowbreak{}0.\allowbreak{}005}; \texttt{inner\_\allowbreak{}loop\_\allowbreak{}len=\allowbreak{}None} means one full pass (\texttt{m=\allowbreak{}T}). The loop stops at \texttt{T\_\allowbreak{}max}, so the thesis's 2,799-iteration epoch boundary corresponds to \texttt{T\_\allowbreak{}max=\allowbreak{}2799} with \texttt{m=\allowbreak{}2799} (i.e. one epoch) — see Section 5.
+
+
+\subsubsection{Prox-SARAH (\texttt{optimizers/\allowbreak{}prox\_\allowbreak{}sarah.\allowbreak{}py})}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+while total_iters < T_max:
+    v = full_gradient(w, R, self.cfg)
+    w_prev = w.copy()
+    w = self._prox_step(w, v, self.eta, self.cfg.lam)
+    total_iters += 1
+    self._log(history, w, R, t0, total_iters)
+    for _ in range(m - 1):
+        if total_iters >= T_max:
+            break
+        i = rng.randint(T)
+        g_new = stochastic_gradient(w, R[i], mu, self.cfg)
+        g_old = stochastic_gradient(w_prev, R[i], mu, self.cfg)
+        v = v + (g_new - g_old)
+        w_prev = w.copy()
+        w = self._prox_step(w, v, self.eta, self.cfg.lam)
+        total_iters += 1
+        self._log(history, w, R, t0, total_iters)
+\end{Verbatim}
+
+Default \texttt{eta=\allowbreak{}0.\allowbreak{}005}. The first step of each epoch uses the full gradient; remaining inner steps recursively update \texttt{v}. Note the implementation does not perform the paper's optional averaging of inner iterates at the epoch boundary (it uses the last iterate), though the thesis Algorithm 9 also sets $\tilde x^{s+1}=x^s_m$.
+
+
+\subsubsection{Prox-STORM (\texttt{optimizers/\allowbreak{}prox\_\allowbreak{}storm.\allowbreak{}py})}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+i0 = rng.randint(T)
+d = stochastic_gradient(w, R[i0], mu, self.cfg)
+w_prev = w.copy()
+w = self._prox_step(w, d, self.eta, self.cfg.lam)
+self._log(history, w, R, t0, 0)
+for k in range(1, T_max):
+    i = rng.randint(T)
+    g_new = stochastic_gradient(w, R[i], mu, self.cfg)
+    g_old = stochastic_gradient(w_prev, R[i], mu, self.cfg)
+    d = g_new + (1.0 - self.alpha) * (d - g_old)
+    w_prev = w.copy()
+    w = self._prox_step(w, d, self.eta, self.cfg.lam)
+    self._log(history, w, R, t0, k)
+\end{Verbatim}
+
+Default \texttt{eta=\allowbreak{}0.\allowbreak{}005}, \texttt{alpha=\allowbreak{}0.\allowbreak{}1}. Note for \texttt{T\_\allowbreak{}max=\allowbreak{}1} the loop still takes the initial step and returns \texttt{T\_\allowbreak{}max} iterations; logging starts at \texttt{k=\allowbreak{}0}. This is a minor edge-case difference from the other optimisers, whose iteration counts are \texttt{T\_\allowbreak{}max} including step 0/1 as logged.
+
+
+\subsection{Data pipeline (\texttt{data.\allowbreak{}py})}
+\begin{itemize}
+\item \texttt{CACHE\_\allowbreak{}DIR =\allowbreak{} \textasciitilde{}/\allowbreak{}.\allowbreak{}cache/\allowbreak{}vrpsgd}
+
+\item Cache key: \texttt{sha256(\allowbreak{}"|".\allowbreak{}join(\allowbreak{}sorted(\allowbreak{}tickers)\allowbreak{})\allowbreak{} + f"|\{start\}|\{end\}")\allowbreak{}[:\allowbreak{}16]}, stored as \texttt{<key>.\allowbreak{}parquet}.
+
+\item \texttt{fetch\_\allowbreak{}prices(\allowbreak{}tickers,\allowbreak{} start,\allowbreak{} end,\allowbreak{} use\_\allowbreak{}cache=\allowbreak{}True)\allowbreak{}}:
+\begin{itemize}
+\item imports \texttt{yfinance} lazily;
+
+\item calls \texttt{yf.\allowbreak{}download(\allowbreak{}tickers,\allowbreak{} start=\allowbreak{}start,\allowbreak{} end=\allowbreak{}end,\allowbreak{} auto\_\allowbreak{}adjust=\allowbreak{}True,\allowbreak{} progress=\allowbreak{}False)\allowbreak{}};
+
+\item extracts \texttt{raw["Close"]} for the multi-index or \texttt{raw[["Close"]]} for a single ticker; drops all-NaN rows; writes parquet if caching enabled.
+
+\end{itemize}
+
+\item \texttt{prices\_\allowbreak{}to\_\allowbreak{}log\_\allowbreak{}returns(\allowbreak{}prices)\allowbreak{}} computes $\log(P_t/P_{t-1})$ via \texttt{np.\allowbreak{}log(\allowbreak{}prices /\allowbreak{} prices.\allowbreak{}shift(\allowbreak{}1)\allowbreak{})\allowbreak{}.\allowbreak{}dropna(\allowbreak{}how=\allowbreak{}"any")\allowbreak{}}.
+
+\item \texttt{load\_\allowbreak{}return\_\allowbreak{}matrix(\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{})\allowbreak{}} returns \texttt{(\allowbreak{}T×n float64 ndarray,\allowbreak{} column names)\allowbreak{}}.
+
+\item \texttt{load\_\allowbreak{}dated\_\allowbreak{}returns(\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{})\allowbreak{}} returns the date-indexed DataFrame; used by \texttt{/\allowbreak{}returns} so downstream services (e.g. \texttt{spo-\allowbreak{}web} drift detection) share the same aligned data source.
+
+\end{itemize}
+No raw data files are committed to the repository; the thesis's S\&P 500 ticker list and CSVs are not included.
+
+
+\subsection{API (\texttt{api/\allowbreak{}main.\allowbreak{}py}, \texttt{api/\allowbreak{}schemas.\allowbreak{}py})}
+FastAPI app title “VR-PSGD Sparse Portfolio Optimiser”, version \texttt{0.\allowbreak{}1.\allowbreak{}0}.
+
+Endpoints:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llll}
+\toprule
+Method & Path & Limit & Description \\
+\midrule
+GET & \texttt{/\allowbreak{}} & none & Service banner (\texttt{service}, \texttt{docs}, \texttt{health}) \\
+GET & \texttt{/\allowbreak{}health} & none & \texttt{\{"status":\allowbreak{} "ok",\allowbreak{} "version":\allowbreak{} "0.\allowbreak{}1.\allowbreak{}0"\}} \\
+GET & \texttt{/\allowbreak{}metrics} & none & Prometheus exposition format \\
+POST & \texttt{/\allowbreak{}optimize} & 20/min/IP & Run one algorithm on one ticker/date request \\
+POST & \texttt{/\allowbreak{}compare} & 5/min/IP & Run all four algorithms on the same data \\
+POST & \texttt{/\allowbreak{}returns} & 30/min/IP & Date-aligned log returns (JSON rows) \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+\texttt{OptimizeRequest} fields:
+
+\begin{itemize}
+\item \texttt{tickers:\allowbreak{} list[str]} (min 2)
+
+\item \texttt{start:\allowbreak{} date}, \texttt{end:\allowbreak{} date}
+
+\item \texttt{algorithm:\allowbreak{} Literal["spgd",\allowbreak{}"prox-\allowbreak{}svrg",\allowbreak{}"prox-\allowbreak{}sarah",\allowbreak{}"prox-\allowbreak{}storm"]} default \texttt{prox-\allowbreak{}svrg}
+
+\item \texttt{gamma:\allowbreak{} float =\allowbreak{} 2.\allowbreak{}0}
+
+\item \texttt{lam:\allowbreak{} float =\allowbreak{} 0.\allowbreak{}01} (\texttt{ge=\allowbreak{}0})
+
+\item \texttt{t\_\allowbreak{}max:\allowbreak{} int =\allowbreak{} 3000} (\texttt{10 <=\allowbreak{} t\_\allowbreak{}max <=\allowbreak{} 50000})
+
+\item \texttt{seed:\allowbreak{} int =\allowbreak{} 42}
+
+\end{itemize}
+\texttt{OptimizeResponse} fields: \texttt{algorithm}, \texttt{weights} (\texttt{[\{ticker,\allowbreak{} weight\}]}), \texttt{n\_\allowbreak{}assets}, \texttt{n\_\allowbreak{}nonzero}, \texttt{sparsity\_\allowbreak{}pct}, \texttt{final\_\allowbreak{}objective}, \texttt{n\_\allowbreak{}iterations}, \texttt{wall\_\allowbreak{}time\_\allowbreak{}seconds}.
+
+\texttt{ReturnsRequest}: \texttt{tickers} (min 1), \texttt{start}, \texttt{end}. \texttt{ReturnsResponse}: \texttt{rows:\allowbreak{} [\{date,\allowbreak{} returnsByTicker\}]} in chronological order.
+
+Important API behaviour:
+
+\begin{itemize}
+\item Data-load failures on \texttt{/\allowbreak{}optimize} become HTTP 502 with detail; on \texttt{/\allowbreak{}returns} also 502.
+
+\item Fewer than 30 trading days after alignment/cleaning -> HTTP 422 on \texttt{/\allowbreak{}optimize}; empty return frame -> 422 on \texttt{/\allowbreak{}returns}.
+
+\item Unknown algorithm names are rejected by Pydantic literal validation (422).
+
+\item \texttt{\_\allowbreak{}run\_\allowbreak{}single} records Prometheus counters/histograms for statuses \texttt{ok}, \texttt{data\_\allowbreak{}error}, \texttt{insufficient\_\allowbreak{}data}, \texttt{optimizer\_\allowbreak{}error}.
+
+\item \texttt{/\allowbreak{}compare} iterates over \texttt{REGISTRY} order (\texttt{spgd}, \texttt{prox-\allowbreak{}svrg}, \texttt{prox-\allowbreak{}sarah}, \texttt{prox-\allowbreak{}storm}) and returns their responses.
+
+\item CORS is open (\texttt{allow\_\allowbreak{}origins=\allowbreak{}["*"]}, GET/POST, any headers) for the public demo.
+
+\item Rate limiting uses \texttt{slowapi} with client IP key and the per-endpoint limits above.
+
+\end{itemize}
+Prometheus metrics in \texttt{metrics.\allowbreak{}py}:
+
+\begin{itemize}
+\item \texttt{vrpsgd\_\allowbreak{}requests\_\allowbreak{}total\{endpoint,\allowbreak{}algorithm,\allowbreak{}status\}} (Counter)
+
+\item \texttt{vrpsgd\_\allowbreak{}request\_\allowbreak{}latency\_\allowbreak{}seconds\{endpoint,\allowbreak{}algorithm\}} (Histogram; includes data fetch + optimisation)
+
+\item \texttt{vrpsgd\_\allowbreak{}optimization\_\allowbreak{}wall\_\allowbreak{}time\_\allowbreak{}seconds\{algorithm\}} (Histogram; optimisation only)
+
+\end{itemize}
+Minor naming note: the Python variable \texttt{OPTIMIZATION\_\allowbreak{}ITERATIONS} is actually a histogram of wall-clock seconds, not an iteration counter; the metric name is \texttt{vrpsgd\_\allowbreak{}optimization\_\allowbreak{}wall\_\allowbreak{}time\_\allowbreak{}seconds}.
+
+
+\subsection{CLI (\texttt{cli.\allowbreak{}py})}
+Command:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+vrpsgd optimize AAPL MSFT GOOGL AMZN NVDA --start 2020-01-01 --end 2025-01-01
+\end{Verbatim}
+
+Arguments:
+
+\begin{itemize}
+\item positional tickers (one or more)
+
+\item \texttt{-\allowbreak{}-\allowbreak{}start}, \texttt{-\allowbreak{}-\allowbreak{}end} required
+
+\item \texttt{-\allowbreak{}-\allowbreak{}algorithm \{spgd,\allowbreak{}prox-\allowbreak{}svrg,\allowbreak{}prox-\allowbreak{}sarah,\allowbreak{}prox-\allowbreak{}storm,\allowbreak{}all\}} default \texttt{all}
+
+\item \texttt{-\allowbreak{}-\allowbreak{}gamma 2.\allowbreak{}0}, \texttt{-\allowbreak{}-\allowbreak{}lam 0.\allowbreak{}01}, \texttt{-\allowbreak{}-\allowbreak{}t-\allowbreak{}max 3000}, \texttt{-\allowbreak{}-\allowbreak{}seed 42}
+
+\end{itemize}
+It loads the return matrix, prints \texttt{T trading days x n assets}, runs each selected optimizer, prints objective, non-zero count, wall time, and the top five holdings with weight > 1e-6.
+
+
+\subsection{Deployment, CI, and tests}
+\textbf{Dockerfile}: \texttt{python:\allowbreak{}3.\allowbreak{}11-\allowbreak{}slim} base; installs package from \texttt{pyproject.\allowbreak{}toml} and \texttt{src}; runtime stage exposes 8000, healthcheck calls \texttt{/\allowbreak{}health} via \texttt{urllib} on \texttt{\$PORT}, and starts \texttt{uvicorn vrpsgd.\allowbreak{}api.\allowbreak{}main:\allowbreak{}app -\allowbreak{}-\allowbreak{}host 0.\allowbreak{}0.\allowbreak{}0.\allowbreak{}0 -\allowbreak{}-\allowbreak{}port \$\{PORT:\allowbreak{}-\allowbreak{}8000\}}.
+
+\textbf{docker-compose.yml}: builds the image, maps 8000:8000, mounts a named volume \texttt{vrpsgd-\allowbreak{}cache} at \texttt{/\allowbreak{}root/\allowbreak{}.\allowbreak{}cache/\allowbreak{}vrpsgd} so Yahoo downloads persist.
+
+\textbf{CI} (\texttt{.\allowbreak{}github/\allowbreak{}workflows/\allowbreak{}ci.\allowbreak{}yml}): on push to \texttt{main} and PRs, matrix Python 3.11 and 3.12; installs \texttt{.\allowbreak{}[dev]}; runs \texttt{ruff check .\allowbreak{}}, \texttt{mypy src/\allowbreak{}vrpsgd}, \texttt{pytest} (with coverage); then a Docker build job.
+
+\textbf{Test suite}:
+
+\begin{itemize}
+\item \texttt{tests/\allowbreak{}test\_\allowbreak{}objective.\allowbreak{}py}
+\begin{itemize}
+\item finite-difference check of \texttt{full\_\allowbreak{}gradient} against numerical differentiation of the smooth objective for both \texttt{covariance} and \texttt{second\_\allowbreak{}moment} modes, with \texttt{lam=\allowbreak{}0} to isolate the smooth part;
+
+\item hand-computed objective check on a tiny 2-asset, 3-day example;
+
+\item sparsity counting test.
+
+\end{itemize}
+
+\item \texttt{tests/\allowbreak{}test\_\allowbreak{}proximal.\allowbreak{}py}
+\begin{itemize}
+\item soft-thresholding values and zero-threshold identity;
+
+\item simplex projection validity across 10 seeds, fixed point on uniform weights, all-negative input;
+
+\item sparse projection preserves zeros and falls back to uniform when all zero.
+
+\end{itemize}
+
+\item \texttt{tests/\allowbreak{}test\_\allowbreak{}optimizers.\allowbreak{}py}
+\begin{itemize}
+\item for every algorithm in \texttt{REGISTRY}: output shape, non-negativity, sum to 1;
+
+\item decreases objective from uniform start;
+
+\item deterministic given seed;
+
+\item regression test that Prox-SVRG and Prox-SARAH reach objective <= SPGD after 400 iterations on a deterministic synthetic 400$\times$12 dataset (asset 0 has mean shift +0.003, noise std 0.01).
+
+\end{itemize}
+
+\item \texttt{tests/\allowbreak{}test\_\allowbreak{}api.\allowbreak{}py}
+\begin{itemize}
+\item monkeypatches data loaders with deterministic synthetic returns;
+
+\item checks \texttt{/\allowbreak{}health}, \texttt{/\allowbreak{}}, \texttt{/\allowbreak{}optimize} valid portfolio and sum-to-1, unknown algorithm 422, \texttt{/\allowbreak{}compare} returns all four algorithms, \texttt{/\allowbreak{}returns} date-aligned chronological rows, empty tickers 422, upstream failure 502.
+
+\end{itemize}
+
+\end{itemize}
+Tests use synthetic data only; no network calls in tests. \textbf{Note:} the README claims \textasciitilde{}85\% coverage, but no coverage number is stored in the repository; run \texttt{pytest} to regenerate.
+
+
+\subsection{Public deployment (README)}
+Reference deployment: single Docker service on SnapDeploy free tier (512 MB RAM / 0.25 vCPU, ARM64 Fargate), built from the Dockerfile on pushes to \texttt{main}. The free container sleeps after 15 minutes idle and cold-starts in roughly 60–90 seconds on the next request; \texttt{/\allowbreak{}health} responds in well under a second once warm. Public URL in README: \texttt{https:\allowbreak{}/\allowbreak{}/\allowbreak{}spo-\allowbreak{}tools.\allowbreak{}containers.\allowbreak{}snapdeploy.\allowbreak{}app} with \texttt{/\allowbreak{}docs}, \texttt{/\allowbreak{}redoc}, and \texttt{/\allowbreak{}health}.
+
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{Experiments in the dissertation}
+
+\subsection{Data and software setup}
+\begin{itemize}
+\item \textbf{Universe:} 100 S\&P 500 constituent stocks (the report says “100 samples”/100 assets; the exact ticker list is not in this repo).
+
+\item \textbf{Period:} 2015–2026, 2,799 trading days after cleaning.
+
+\item \textbf{Source:} Yahoo Finance S\&P 500 equity data (2025), accessed via the \texttt{yfinance} Python library.
+
+\item \textbf{Preprocessing:} data download, log-return computation, correlation analysis, descriptive statistics, missing-value detection, extreme-return detection, and forward-filling; CSV outputs generated by the original pipeline.
+
+\item \textbf{Environment:} MacBook Pro (Apple silicon), Python 3.14, NumPy; original code in \texttt{sparse portfolio optimization.\allowbreak{}py}.
+
+\item \textbf{Mean pairwise correlation} across the 100$\times$100 return correlation matrix: approximately 0.3375 (computed over 4,950 unique pairs).
+
+\end{itemize}
+
+\subsection{Experimental protocol and hyperparameters}
+Algorithms compared:
+
+\begin{enumerate}
+\item \textbf{SPGD} (Duchi and Singer, 2009) — diminishing step $\eta_k = \eta_0/\sqrt{1+k}$, with reported $\eta_0=0.001$ in the experiment hyperparameter list (also written $\eta_k=0.001/\sqrt{1+k}$); default constant step in code is 0.005.
+
+\item \textbf{Prox-SVRG} (Xiao and Zhang, 2014) — anchor-and-correct.
+
+\item \textbf{Prox-SARAH} (Pham et al., 2019) — recursive variance reduction.
+
+\item \textbf{Prox-STORM} (Cutkosky and Orabona, 2019) — momentum-based recursive estimator.
+
+\end{enumerate}
+Hyperparameters:
+
+\begin{itemize}
+\item L1 regularisation $\lambda = 0.01$
+
+\item Risk aversion $\gamma = 2.0$
+
+\item Step size $\eta = 0.005$ (constant for SVRG/SARAH/STORM)
+
+\item Inner loop length $m = T = 2{,}799$ for SVRG/SARAH
+
+\item STORM momentum parameter $\alpha = 0.1$
+
+\item Maximum iterations $T_{\max} = 5{,}000$
+
+\item Random seed 42
+
+\end{itemize}
+Evaluation metrics:
+
+\begin{enumerate}
+\item final objective $f(w)+\lambda\|w\|_1$
+
+\item number of non-zero weights / sparsity \%
+
+\item annualised expected return and volatility
+
+\item annualised Sharpe ratio
+
+\item wall-clock computation time
+
+\end{enumerate}
+
+\subsection{In-sample convergence and performance}
+\textbf{Table 6.1 — In-sample comparison} ($\lambda=0.01, \gamma=2.0, \eta=0.005,
+T_{\max}=5{,}000$):
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Algorithm & Final objective & Non-zero & Sparsity & Time (s) & Ann. return & Ann. vol & Sharpe \\
+\midrule
+SPGD & 0.009112 & 100 & 0.0\% & 0.247 & 12.03\% & 18.34\% & 0.656 \\
+Prox-SVRG & 0.008654 & 89 & 11.0\% & 0.140 & 17.99\% & 20.26\% & 0.888 \\
+Prox-SARAH & 0.008653 & 89 & 11.0\% & 0.136 & 18.00\% & 20.27\% & 0.888 \\
+Prox-STORM & 0.008719 & 92 & 8.0\% & 0.251 & 17.13\% & 19.77\% & 0.866 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+Findings:
+
+\begin{itemize}
+\item All variance-reduced methods achieved lower final objective than SPGD (\textasciitilde{}5\% reduction); SVRG and SARAH nearly identical (0.008654 vs 0.008653).
+
+\item SVRG/SARAH produced 89/100 non-zero holdings (11\% sparsity); STORM 92/100 (8\%); SPGD retained all 100.
+
+\item SVRG/SARAH had heavily concentrated portfolios and far higher in-sample Sharpe (0.888) than SPGD (0.656) and the 1/N benchmark (0.639); they also had higher volatility (\textasciitilde{}20.3\% vs 18.3\%) and higher return (\textasciitilde{}18.0\% vs 12.0\%).
+
+\item Wall time: SARAH 0.136 s, SVRG 0.140 s, SPGD 0.247 s, STORM 0.251 s. SVRG/SARAH are \textasciitilde{}45\% faster because they stop at the epoch boundary (2,799 iterations) rather than 5,000. Per-iteration cost was \textasciitilde{}4.9e-5 s (STORM 5.1e-5 s).
+
+\end{itemize}
+\textbf{Table 6.2 — Convergence speed}:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrr}
+\toprule
+Algorithm & Structure & Total iterations & 0.1\% conv. iteration & Per-iter cost (s) & Wall time (s) \\
+\midrule
+SPGD & Continuous & 5,000 & 1,258 & 4.9e-5 & 0.243 \\
+Prox-SVRG & Epoch (m=2,799) & 2,799 & 2,730 & 4.9e-5 & 0.137 \\
+Prox-SARAH & Epoch (m=2,799) & 2,799 & 2,730 & 4.9e-5 & 0.137 \\
+Prox-STORM & Continuous & 5,000 & 3,536 & 5.1e-5 & 0.253 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+SPGD stabilises earliest but at a worse objective; STORM converges slowest on the 0.1\% threshold but keeps improving over 5,000 iterations. SVRG/SARAH terminate at the epoch boundary after one pass.
+
+
+\subsection{Portfolio weight structure}
+\textbf{Table 6.3 — Concentration statistics}:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrr}
+\toprule
+Algorithm & Max weight (asset) & Min non-zero weight & Std weights & HHI & Effective N = 1/HHI \\
+\midrule
+SPGD & 0.0121 (AXON) & 0.0082 & 0.0007 & 0.0100 & 99.6 \\
+Prox-SVRG & 0.0381 (AMD) & 0.0005 & 0.0078 & 0.0161 & 61.9 \\
+Prox-SARAH & 0.0381 (AMD) & 0.0005 & 0.0078 & 0.0162 & 61.9 \\
+Prox-STORM & 0.0496 (AXON) & 0.00004 & 0.0099 & 0.0198 & 50.5 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+\begin{itemize}
+\item SPGD is nearly uniform (HHI $\approx$ 1/100, effective N 99.6).
+
+\item SVRG/SARAH hold 89 assets with effective N 61.9; STORM 92 assets with effective N 50.5.
+
+\item Top SVRG holdings: AMD 3.81\%, AVGO 3.34\%, ANET 3.09\%, CVNA 2.77\%, AXON 2.38\%, AMAT 2.37\%, CDNS 2.35\%, BLDR 2.31\%, AMZN 2.23\%, APH 2.14\% (mostly technology / semiconductors).
+
+\item Excluded SVRG assets: 11 assets with low/negative Sharpe, high idiosyncratic volatility, or high correlation with retained assets.
+
+\end{itemize}
+
+\subsection{Walk-forward out-of-sample backtesting}
+Methodology:
+
+\begin{enumerate}
+\item Training window: 252 trading days.
+
+\item Test window: 63 trading days.
+
+\item Window step: 63 days (non-overlapping tests).
+
+\item $T_{\max}=2{,}000$ per window.
+
+\item Approximately 40 windows across the full sample.
+
+\item Benchmark: 1/N (equal-weight) portfolio, no training.
+
+\end{enumerate}
+\textbf{Table 6.4 — Average OOS performance across 40 windows}:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrrrr}
+\toprule
+Algorithm & Avg OOS Sharpe & Avg OOS return & Avg OOS vol & Avg max drawdown & Avg non-zero \\
+\midrule
+1/N & 1.512 & 13.07\% & 15.97\% & — & 100 \\
+SPGD & 1.520 & 13.20\% & 15.95\% & -7.37\% & 100 \\
+Prox-SVRG & 1.448 & 17.58\% & 19.78\% & -8.85\% & 65 \\
+Prox-SARAH & 1.448 & 17.58\% & 19.78\% & -8.85\% & 65 \\
+Prox-STORM & 1.349 & 17.11\% & 20.09\% & -9.00\% & 73 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+Findings:
+
+\begin{itemize}
+\item \textbf{Sharpe ranking reverses out-of-sample:} SPGD 1.520 > 1/N 1.512 > SVRG/SARAH 1.448 > STORM 1.349. The paper interprets SPGD's gradient noise as implicit regularisation keeping weights near uniform (Hardt, Recht, Singer, 2016).
+
+\item \textbf{Return ranking favours sparse portfolios:} SVRG/SARAH 17.58\%, STORM 17.11\%, SPGD 13.20\%, 1/N 13.07\%, at the cost of higher volatility and deeper drawdowns.
+
+\item \textbf{Average non-zero holdings out-of-sample:} SVRG/SARAH 65, STORM 73, SPGD/1/N 100.
+
+\end{itemize}
+\textbf{Table 6.5 — Cumulative wealth over \textasciitilde{}10-year backtest}:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrr}
+\toprule
+Algorithm & Cumulative wealth factor & Total return \\
+\midrule
+SPGD & 3.16 & 216\% \\
+Prox-SVRG & 4.53 & 353\% \\
+Prox-SARAH & 4.53 & 353\% \\
+Prox-STORM & 4.26 & 326\% \\
+1/N (figure) & — & 211\% \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+Sparse SVRG/SARAH deliver 353\% cumulative return vs 216\% for SPGD and 211\% for 1/N, with higher risk.
+
+\textbf{Table 6.6 — Market stages}:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrr}
+\toprule
+Period & Windows & SPGD avg Sharpe & Prox-SVRG avg Sharpe & Prox-STORM avg Sharpe \\
+\midrule
+2015–2020 & 1–20 & 2.055 & 1.785 & 1.713 \\
+2020–2026 & 21–40 & 0.986 & 1.111 & 0.985 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+SPGD dominated pre-2020; SVRG slightly beat SPGD in 2020–2026 (pandemic / rate-hike volatility); STORM underperformed SPGD in the later period. Overall, 32 of 40 test windows had positive Sharpe; the best window was the 12th (SPGD), the worst was STORM with Sharpe -2.9.
+
+
+\subsection{Statistical significance}
+Tests on paired OOS Sharpe ratios across 40 windows (two-sided, 5\% level):
+
+\begin{itemize}
+\item paired t-test on mean difference;
+
+\item Wilcoxon signed-rank test on median difference (no normality assumption).
+
+\end{itemize}
+\textbf{Table 6.7 — Pairwise tests}:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrrr}
+\toprule
+Comparison & t-stat & p (t) & W-stat & p (W) \\
+\midrule
+SPGD vs Prox-SVRG & 0.576 & 0.568 & 367 & 0.572 \\
+SPGD vs Prox-STORM & 1.260 & 0.215 & 308 & 0.174 \\
+Prox-SVRG vs Prox-SARAH & -0.635 & 0.529 & 387 & 0.765 \\
+Prox-SVRG vs Prox-STORM & 2.397 & 0.021* & 254 & 0.036* \\
+SPGD vs 1/N & 0.466 & 0.644 & 348 & 0.413 \\
+Prox-SVRG vs 1/N & -0.456 & 0.651 & 371 & 0.609 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+Only Prox-SVRG vs Prox-STORM is statistically significant; SVRG/SARAH are indistinguishable. No method significantly beats 1/N on OOS Sharpe.
+
+\textbf{Table 6.8 — Power analysis} ($n=40, \alpha=0.05$, power 0.80):
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrr}
+\toprule
+Algorithm & Mean OOS Sharpe & Std OOS Sharpe & Min detectable diff \\
+\midrule
+SPGD & 1.520 & 1.998 & 0.885 \\
+Prox-SVRG & 1.448 & 1.769 & 0.783 \\
+Prox-SARAH & 1.448 & 1.769 & 0.783 \\
+Prox-STORM & 1.349 & 1.752 & 0.776 \\
+1/N & 1.512 & 2.025 & 0.897 \\
+Average & 1.458 & 1.862 & 0.825 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+Minimum detectable difference formula: $\delta_{\min}=(z_{\alpha/2}+z_\beta)\sigma/\sqrt{n}$, with $z_{\alpha/2}=1.960$, $z_\beta=0.842$. Observed pairwise mean differences (0.01–0.17) are much smaller than the \textasciitilde{}0.83 detectable difference, so most tests lack power.
+
+
+\subsection{Lambda sensitivity}
+Prox-SVRG with $\eta=0.005$ across $\lambda$:
+
+\textbf{Table 6.9}:
+
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{rrrrrr}
+\toprule
+$\lambda$ & Final objective & Non-zero & Sparsity & Sharpe & Convergence iters \\
+\midrule
+0.001 & -0.000346 & 89 & 11.0\% & 0.888 & 2,799 \\
+0.005 & 0.003654 & 89 & 11.0\% & 0.888 & 2,799 \\
+0.01 & 0.008654 & 89 & 11.0\% & 0.888 & 2,799 \\
+0.02 & 0.018654 & 89 & 11.0\% & 0.888 & 2,799 \\
+0.05 & 0.048654 & 89 & 11.0\% & 0.888 & 2,799 \\
+0.1 & 0.098653 & 88 & 12.0\% & 0.888 & 2,799 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+Sparsity is essentially insensitive to $\lambda$ in this range because the effective shrinkage is $\eta\lambda$: even at $\lambda=0.1$, $\eta\lambda=0.0005$ is small relative to typical weights (which are around 0.01 for 100 assets). Sparsity is driven mainly by step size $\eta$, gradient magnitudes, and the sparsity-preserving simplex projection locking in zeros once formed; the paper chooses $\lambda=0.01$.
+
+
+\subsection{Discussion, limitations, and future work (thesis)}
+Key discussion points:
+
+\begin{itemize}
+\item Theory predicts linear convergence for VR methods and sub-linear $O(1/\sqrt{T})$ for SPGD; in-sample results match (VR achieves lower objective and smoother epoch-based trajectories).
+
+\item Sparse portfolios reduce holdings by 27–35\% on average out-of-sample in the backtest, with potential transaction-cost savings not modelled.
+
+\item High mean pairwise correlation (\textasciitilde{}0.3375) makes $L_1$ regularisation especially useful for shrinking redundant positions and mitigating covariance estimation error.
+
+\item SPGD's higher OOS Sharpe is attributed to implicit regularisation from gradient noise; sparse methods trade Sharpe for higher cumulative return and lower asset count.
+
+\item Standard simplex projection can reintroduce mass into zeroed weights, so the sparsity-preserving support-restricted projection is essential.
+
+\end{itemize}
+Limitations listed:
+
+\begin{enumerate}
+\item Only 100 S\&P 500 assets sampled; sparsity rate (\textasciitilde{}11\% in-sample) might change with larger $N$/$T$.
+
+\item Fixed 252/63 walk-forward windows ignore adaptive regime shifts (e.g. COVID, rate hikes).
+
+\item No transaction costs, commissions, bid–ask spreads, or slippage; no turnover penalty.
+
+\item Hyperparameters $(\gamma,\lambda,\eta)$ fixed by default, not cross-validated.
+
+\item Portfolio log return approximated as $w^\top r$ instead of $\log\bigl(\sum_i w_i e^{r_i}\bigr)$.
+
+\end{enumerate}
+Future work: expand to 500 assets; realistic trading costs/slippage/turnover; adaptive risk aversion; additional baselines (ADMM, coordinate descent, interior-point); correct portfolio log-return formula.
+
+The thesis also has a code appendix (Appendix A) describing scripts that generated the tables (in-sample comparison, walk-forward aggregation, statistical tests, lambda grid), but those scripts are \textbf{not in this repository}; \texttt{scripts/\allowbreak{}} only contains a README placeholder. The appendix also records author responsibilities: Christopher Soo (abstract, algorithm selection, Chapter 4, project lead), Chloe Wong (Chapter 1, Chapter 3, editor), Keyaan Miah (Chapter 2, parts of Chapters 7–8 and 6, code appendix), Zoya Li (application theory, majority of Chapter 6, main coder).
+
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{Using and reproducing with this repository}
+
+\subsection{Install and test}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+git clone https://github.com/chrisbsoo/spo-tools.git
+cd spo-tools
+pip install -e ".[dev]"
+pytest
+\end{Verbatim}
+
+Optional quality checks matching CI:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+ruff check .
+mypy src/vrpsgd
+docker build -t vrpsgd:ci .
+\end{Verbatim}
+
+
+\subsection{Library usage}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+from vrpsgd import ObjectiveConfig, REGISTRY
+from vrpsgd.data import load_return_matrix
+
+R, tickers = load_return_matrix(
+    ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA"],
+    "2020-01-01", "2025-01-01",
+)
+cfg = ObjectiveConfig(gamma=2.0, lam=0.01, mode="covariance")
+result = REGISTRY["prox-svrg"](cfg, seed=42).fit(R, T_max=3000)
+print(result.as_dict())
+\end{Verbatim}
+
+To reproduce the thesis's legacy numbers exactly, use \texttt{mode=\allowbreak{}"second\_\allowbreak{}moment"} and the thesis hyperparameters (\texttt{eta=\allowbreak{}0.\allowbreak{}005}, \texttt{lambda=\allowbreak{}0.\allowbreak{}01}, \texttt{gamma=\allowbreak{}2.\allowbreak{}0}, \texttt{T\_\allowbreak{}max=\allowbreak{}5000}, \texttt{seed=\allowbreak{}42}, SVRG/SARAH \texttt{inner\_\allowbreak{}loop\_\allowbreak{}len=\allowbreak{}T}), while noting the original script's \texttt{eta0=\allowbreak{}0.\allowbreak{}001} for SPGD versus this package's default \texttt{eta0=\allowbreak{}0.\allowbreak{}005}.
+
+
+\subsection{Run the service locally}
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+uvicorn vrpsgd.api.main:app --reload
+# Swagger UI: http://localhost:8000/docs
+\end{Verbatim}
+
+Or with Docker:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+docker compose up --build
+curl -X POST http://localhost:8000/optimize \
+  -H "Content-Type: application/json" \
+  -d '{
+        "tickers": ["AAPL","MSFT","GOOGL","AMZN","NVDA","JPM","XOM","KO"],
+        "start": "2020-01-01",
+        "end": "2025-01-01",
+        "algorithm": "prox-svrg",
+        "gamma": 2.0,
+        "lam": 0.01
+      }'
+\end{Verbatim}
+
+Compare all algorithms on one dataset:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+curl -X POST http://localhost:8000/compare \
+  -H "Content-Type: application/json" \
+  -d '{"tickers":["AAPL","MSFT","GOOGL"],"start":"2020-01-01","end":"2025-01-01"}'
+\end{Verbatim}
+
+Fetch date-aligned log returns:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+curl -X POST http://localhost:8000/returns \
+  -H "Content-Type: application/json" \
+  -d '{"tickers":["AAPL","MSFT"],"start":"2024-01-01","end":"2024-03-01"}'
+\end{Verbatim}
+
+CLI:
+
+
+\begin{Verbatim}[breaklines=true,breakanywhere=true,fontsize=\small,frame=single,framesep=2.5mm,rulecolor=\color{black!30},baselinestretch=1.0]
+vrpsgd optimize AAPL MSFT GOOGL AMZN NVDA --start 2020-01-01 --end 2025-01-01
+\end{Verbatim}
+
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{What the repository adds and changes relative to the thesis}
+From README, CHANGELOG, and source inspection:
+
+\begin{enumerate}
+\item \textbf{Packaging and architecture:} monolithic \textasciitilde{}700-line thesis script rewritten into a typed package with a shared \texttt{ProximalStochasticOptimizer} base class, uniform history/result objects, and per-algorithm modules.
+
+\item \textbf{Default objective fixed to true covariance:} thesis Chapter 5 derives $f(w)=\frac12 w^\top\Sigma w-\gamma\mu^\top w$ using covariance $\Sigma=\operatorname{Cov}(R)$. The original script used $R^\top R/T$ (second moment, equivalent to covariance only for zero-mean returns). The package defaults to \texttt{mode=\allowbreak{}"covariance"} and preserves the legacy behaviour as \texttt{mode=\allowbreak{}"second\_\allowbreak{}moment"}.
+
+\item \textbf{Sign convention on $\gamma$:} with the legacy second-moment objective, increasing $\gamma$ in the code's update pushes toward more return-seeking portfolios, contrary to a “risk-aversion” comment; with the corrected covariance objective, $\gamma$ behaves as the mean-variance derivation documents.
+
+\item \textbf{Sparsity-preserving simplex projection retained:} \texttt{project\_\allowbreak{}simplex\_\allowbreak{}sparse} restricts projection to the current positive support, matching the thesis's Chapter 5 modification so soft-thresholded zeros are not revived.
+
+\item \textbf{Tests and CI:} added finite-difference gradient verification (the key check that catches silent gradient bugs), proximal operator tests, optimizer contract and determinism tests, a synthetic regression test asserting SVRG/SARAH beat SPGD, and API tests. Added GitHub Actions for ruff, mypy, pytest + coverage, Docker build.
+
+\item \textbf{Service layer:} FastAPI endpoints with Pydantic validation, data caching, rate limiting, Prometheus metrics, CORS, \texttt{/\allowbreak{}returns} for downstream drift detection, CLI, Docker/Docker Compose, and SnapDeploy hosting notes. The thesis itself only had scripts producing CSVs/tables.
+
+\item \textbf{New \texttt{/\allowbreak{}returns} endpoint and metrics/rate limiting} were added after initial repository migration (commits documented in CHANGELOG).
+
+\item \textbf{Hosting migration:} README/CHANGELOG record migration from Render free plan to SnapDeploy free Docker tier (512 MB RAM / 0.25 vCPU, sleep after 15 min idle, 60–90 s cold start), Dockerfile honours platform \texttt{PORT}.
+
+\end{enumerate}
+Known limitations carried over (CHANGELOG): no transaction-cost/turnover penalty, no cross-validated hyperparameters for $\gamma,\lambda,\eta$, portfolio return approximated by $w^\top r$ rather than the exact log portfolio return.
+
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{Discrepancies, caveats, and open items}
+A careful cross-read of \texttt{docs/\allowbreak{}thesis.\allowbreak{}pdf} and the code reveals the following:
+
+\begin{enumerate}
+\item \textbf{CRRA utility (Ch. 2) vs mean-variance (Ch. 5 \& code).} The abstract and Chapters 2–3 derive and prove properties for a CRRA power-utility objective $-\frac1T\sum (1+R_t^\top W)^{1-\gamma}/(1-\gamma)-\lambda\|W\|_1$, but the applications chapter and the implemented \texttt{vrpsgd} package use a mean-variance quadratic objective. The strong-convexity proof in Section 2.9 is for the CRRA form, not the quadratic form implemented in code.
+
+\item \textbf{Covariance vs second moment.} The thesis Chapter 5 writes $f_t(w)=\frac12(r_t^\top w)^2-\gamma r_t^\top w$, which is a second-moment objective, while stating covariance $\Sigma$. The repository's default fixes this to true covariance and preserves the legacy second-moment mode.
+
+\item \textbf{Sign of $\gamma$ / risk-aversion narrative.} The second-moment update $(r_t^\top w-\gamma)r_t$ corresponds to maximising return and penalising an uncentred second moment; the sign convention and “larger $\gamma$ = more risk-averse” narrative are inconsistent across the thesis, and the legacy script behaves differently from the covariance objective.
+
+\item \textbf{Ascent vs descent and concavity notation.} Chapters 2–4 use utility maximisation and strong concavity in places, while Chapter 5 and code minimise $f(w)+\lambda\|w\|_1$ with convexity. The mathematical content is equivalent up to sign, but the paper mixes both conventions.
+
+\item \textbf{Prox-SAGA is proved but not implemented or experimented with.} Chapter 3.6 and Chapter 4.2.4 cover Prox-SAGA; the experiments compare SPGD, SVRG, SARAH, and STORM; the repository implements those four and not SAGA.
+
+\item \textbf{Prox-STORM theory is absent from the thesis.} It appears only as an experimental baseline; the repository implements a standard momentum-based recursive estimator but the thesis provides no convergence proof or complexity analysis for it.
+
+\item \textbf{Accelerated methods are background only.} Acc-Prox-SVRG and linear-coupling acceleration are described in Chapter 2 but not implemented.
+
+\item \textbf{Rate/complexity inconsistencies.} Table 2.1 lists SPGD strong-convex rate $O(1/k)$ and complexity $O(1/(\mu\epsilon))$, while the text sometimes says $O(1/\sqrt{k})$; Prox-SVRG complexity is written $O((n+\kappa)\log(1/\epsilon))$ in the text and $O((n+\sqrt\kappa)\log(1/\epsilon))$ in the table's accelerated row; the Prox-SARAH proof has notation slips (e.g. $\le 1/(L\sqrt{m})$ vs the theorem's $\eta<2/(L(1+\sqrt{1+4\gamma^2}))$); the SVRG contraction $\rho$ proof in the thesis is a sketch with loose constants. These should be treated as motivation rather than exact formal guarantees.
+
+\item \textbf{Experiment reproducibility gaps:} the original script, exact 100 ticker list, CSV data, and table-generation scripts are not committed here (\texttt{scripts/\allowbreak{}} is a placeholder). The thesis reports Python 3.14 and a different SPGD $\eta_0$ (\texttt{0.\allowbreak{}001}) from the package default (\texttt{0.\allowbreak{}005}). The repo's tests use synthetic data and do not reproduce the thesis tables.
+
+\item \textbf{README coverage claim:} README says tests cover \textasciitilde{}85\%, but no coverage report is stored; verify by running \texttt{pytest}.
+
+\item \textbf{Minor code notes:} \texttt{metrics.\allowbreak{}OPTIMIZATION\_\allowbreak{}ITERATIONS} is a histogram of wall time despite its variable name; \texttt{project\_\allowbreak{}simplex} has a mathematically unreachable fallback kept defensively; the thesis's SVRG Algorithm 1 averages inner iterates at epoch end while the repo (and thesis Algorithm 9 for SARAH) returns the last iterate; \texttt{prox\_\allowbreak{}storm} logs its initial step at iteration 0 and returns \texttt{T\_\allowbreak{}max} iterations, a slight bookkeeping difference from other loops.
+
+\item \textbf{Potential mathematical caveat in code vs theorem:} Prox-SVRG/SARAH in the repo use the \textbf{same} proximal mapping (\texttt{soft\_\allowbreak{}threshold} then \texttt{project\_\allowbreak{}simplex\_\allowbreak{}sparse}) rather than a pure $\operatorname{prox}_{\eta\lambda\|\cdot\|_1}$; the composition of soft-threshold and support-restricted simplex projection is a practical constrained variant not proved in the thesis. The empirical results and tests rely on this variant.
+
+\end{enumerate}
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+
+\section{Quick reference: code $\leftrightarrow$ thesis mapping}
+\begin{center}
+\begingroup\footnotesize\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lll}
+\toprule
+Thesis concept & Code location & Notes \\
+\midrule
+Mean-variance objective $f(w)+\lambda\|w\|_1$ & \texttt{objective.\allowbreak{}py:\allowbreak{}objective} & default covariance; legacy second moment available \\
+Stochastic gradient day $t$ & \texttt{objective.\allowbreak{}py:\allowbreak{}stochastic\_\allowbreak{}gradient} & covariance and second-moment formulas \\
+Full gradient over $T$ & \texttt{objective.\allowbreak{}py:\allowbreak{}full\_\allowbreak{}gradient} & used by SVRG/SARAH snapshots \\
+Soft-thresholding & \texttt{proximal.\allowbreak{}py:\allowbreak{}soft\_\allowbreak{}threshold} & exact $L_1$ prox \\
+Duchi simplex projection & \texttt{proximal.\allowbreak{}py:\allowbreak{}project\_\allowbreak{}simplex} & $O(n\log n)$ \\
+Sparsity-preserving projection & \texttt{proximal.\allowbreak{}py:\allowbreak{}project\_\allowbreak{}simplex\_\allowbreak{}sparse} & support-restricted \\
+SPGD & \texttt{optimizers/\allowbreak{}spgd.\allowbreak{}py} & diminishing $\eta_k=\eta_0/\sqrt{1+k}$ \\
+Prox-SVRG & \texttt{optimizers/\allowbreak{}prox\_\allowbreak{}svrg.\allowbreak{}py} & full-gradient epoch anchor + correction \\
+Prox-SARAH & \texttt{optimizers/\allowbreak{}prox\_\allowbreak{}sarah.\allowbreak{}py} & recursive estimator with per-epoch full start \\
+Prox-STORM & \texttt{optimizers/\allowbreak{}prox\_\allowbreak{}storm.\allowbreak{}py} & momentum recursive estimator, no full gradient \\
+Prox-SAGA & — & thesis only, not in repo \\
+Accelerated VR & — & thesis background only \\
+Hyperparameters & \texttt{ObjectiveConfig}, optimizer constructors & defaults in docstrings/code \\
+Data download + log returns & \texttt{data.\allowbreak{}py} & Yahoo Finance, parquet cache \\
+Experiment tables & thesis Chapter 6 & original script not in repo \\
+Serving / API & \texttt{api/\allowbreak{}main.\allowbreak{}py}, \texttt{api/\allowbreak{}schemas.\allowbreak{}py} & \texttt{/\allowbreak{}optimize}, \texttt{/\allowbreak{}compare}, \texttt{/\allowbreak{}returns}, \texttt{/\allowbreak{}health}, \texttt{/\allowbreak{}metrics} \\
+Monitoring & \texttt{metrics.\allowbreak{}py} & Prometheus counters/histograms \\
+CLI & \texttt{cli.\allowbreak{}py} & \texttt{vrpsgd optimize .\allowbreak{}.\allowbreak{}.\allowbreak{}} \\
+Tests & \texttt{tests/\allowbreak{}} & synthetic data, no network \\
+CI / packaging & \texttt{pyproject.\allowbreak{}toml}, \texttt{Dockerfile}, \texttt{docker-\allowbreak{}compose.\allowbreak{}yml}, \texttt{.\allowbreak{}github/\allowbreak{}workflows/\allowbreak{}ci.\allowbreak{}yml} & Python 3.11/3.12, ruff, mypy, pytest, Docker build \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\endgroup
+\end{center}
+
+\par\noindent\rule{\linewidth}{0.4pt}\par
+
+\emph{This report was generated from the repository contents (\texttt{README.\allowbreak{}md}, \texttt{CHANGELOG.\allowbreak{}md}, source, tests, CI/Docker config) and \texttt{docs/\allowbreak{}thesis.\allowbreak{}pdf} (including Chapters 2–8 and Appendix A). It is intended as an onboarding and reference document; for exact theorem statements consult the PDF, and for exact behaviour consult the source/test code.}
+
+
+
+\end{document}
